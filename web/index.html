@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>ARC-91 · 反应炉灯控</title>
+<style>
+:root{
+  /* Material 3 Expressive — Charcoal Slate & Tungsten Gold Tonal System */
+  --md-surface:#101216;
+  --md-surf-low:#15181E;
+  --md-surf:#1B1F27;
+  --md-surf-hi:#232833;
+  --md-surf-top:#2D3341;
+  --md-chamber:#0A0B0E;
+
+  --md-primary:#F4B860;
+  --md-on-primary:#231700;
+  --md-primary-ct:#3A2C18;
+  --md-on-primary-ct:#FFE0B2;
+
+
+  --md-tertiary:#8EB8E5;
+
+  --md-on-surf:#EEF1F6;
+  --md-on-surf-v:#96A0B0;
+  --md-on-surf-dim:#667080;
+  --md-outline:#444C5C;
+  --md-outline-v:#272C36;
+
+  --md-ok:#52D196;
+  --md-warn:#F2B85C;
+  --md-err:#F27474;
+  --md-err-ct:#331B1D;
+  --md-high-output:#FF827A;
+
+  --spring:cubic-bezier(0.34,1.56,0.64,1);
+  --ease:cubic-bezier(0.2,0,0,1);
+  --font:"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei UI",-apple-system,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{
+  margin:0;padding:0;min-height:100%;
+  background:var(--md-surface);color:var(--md-on-surf);
+  font-family:var(--font);font-size:14px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior-y:contain;
+}
+button,input{font-family:inherit;color:inherit}
+
+/* Layout Shell */
+.app{
+  max-width:460px;margin:0 auto;
+  min-height:100vh;min-height:100svh;
+  padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right))
+    max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  display:flex;flex-direction:column;gap:10px;
+}
+
+/* Top Bar (Open layout — no unnecessary card wrapper) */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:2px 4px;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-mark{
+  width:32px;height:32px;border-radius:10px;flex:0 0 auto;
+  background:var(--md-surf-hi);border:1px solid var(--md-outline-v);
+  display:grid;place-items:center;color:var(--md-primary);
+}
+.brand-mark svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
+.brand h1{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
+
+.status-chip{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;
+  min-height:44px;padding:0 12px;border-radius:999px;
+  background:var(--md-surf);border:1px solid var(--md-outline-v);
+  font-size:12px;font-weight:550;color:var(--md-on-surf-v);
+  cursor:pointer;
+  transition:background .18s var(--ease),border-color .18s var(--ease),transform .22s var(--spring);
+}
+.status-chip:hover{background:var(--md-surf-hi);border-color:var(--md-outline)}
+.status-chip:active{transform:scale(.95)}
+.s-dot{width:7px;height:7px;border-radius:50%;background:var(--md-ok)}
+.status-chip[data-state="demo"] .s-dot{background:var(--md-warn)}
+.status-chip[data-state="offline"] .s-dot{background:var(--md-err)}
+.status-chip[data-state="sync"] .s-dot{background:var(--md-tertiary)}
+
+/* Offline / Error Banner */
+.err-banner{
+  display:none;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 14px;border-radius:16px;
+  background:var(--md-err-ct);border:1px solid rgba(242,116,116,.3);
+  color:#FFD6D6;font-size:12.5px;
+}
+.err-banner.show{display:flex}
+.err-retry{
+  flex:0 0 auto;min-height:44px;padding:0 12px;border-radius:999px;
+  border:none;background:var(--md-err);color:#260808;
+  font-size:12px;font-weight:650;cursor:pointer;
+}
+
+/* Workspace and board preview */
+.workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.pane-primary,.pane-controls{min-width:0;display:flex;flex-direction:column;gap:10px}
+
+.stage-surface{
+  background:var(--md-surf);
+  border:1px solid var(--md-outline-v);
+  border-radius:26px;
+  padding:10px;
+  display:flex;flex-direction:column;gap:8px;
+}
+.chamber{
+  background:var(--md-chamber);
+  border-radius:15px;
+  border:1px solid var(--md-outline-v);
+}
+.preview-toggle{
+  width:100%;min-height:48px;padding:0 12px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:transparent;color:var(--md-on-surf-v);
+  border:0;border-radius:14px;cursor:pointer;
+  transition:background .18s var(--ease),color .18s var(--ease);
+}
+.preview-toggle:hover,.preview-toggle:focus-visible{
+  background:var(--md-surf-low);color:var(--md-on-surf);
+}
+.preview-label{font:600 11px var(--mono);letter-spacing:.08em}
+.preview-action{display:flex;align-items:center;gap:6px;font-size:12px}
+.preview-action svg{
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+  transition:transform .24s var(--spring);
+}
+.preview-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.canvas-wrap{
+  width:calc(100% - 24px);max-width:292px;aspect-ratio:1/1;
+  margin:0 auto 10px;
+}
+.canvas-wrap:not([hidden]){animation:preview-in .18s var(--ease) both}
+.canvas-wrap canvas{width:100%;height:100%;display:block}
+@keyframes preview-in{from{opacity:0}to{opacity:1}}
+
+/* Primary Power Bar (Expressive Scale + Shape Morphing Button) */
+.hero-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:0 4px;
+}
+.hero-info{min-width:0;display:flex;flex-direction:column;gap:2px}
+.hero-title{
+  font-size:20px;font-weight:650;letter-spacing:-.02em;color:var(--md-on-surf);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.power-morph{
+  flex:0 0 auto;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:48px;min-width:110px;padding:0 18px;
+  border:1px solid var(--md-outline);
+  background:var(--md-surf-hi);color:var(--md-on-surf);
+  border-radius:14px;
+  font-size:14px;font-weight:650;cursor:pointer;user-select:none;
+  transition:
+    border-radius .28s var(--spring),
+    transform .24s var(--spring),
+    background .2s var(--ease),
+    color .2s var(--ease),
+    border-color .2s var(--ease);
+}
+.power-morph svg{
+  width:18px;height:18px;stroke:currentColor;fill:none;
+  stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;
+}
+.power-morph[aria-pressed="true"]{
+  background:var(--md-primary);
+  border-color:var(--md-primary);
+  color:var(--md-on-primary);
+  border-radius:999px;
+}
+.power-morph:active{transform:scale(.94)}
+
+.panel{
+  background:var(--md-surf);
+  border:1px solid var(--md-outline-v);
+  border-radius:24px;
+  padding:12px;
+}
+
+.panel-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  margin-bottom:8px;
+}
+.panel-title{
+  margin:0;font-size:14px;font-weight:600;color:var(--md-on-surf-v);
+  letter-spacing:.01em;
+}
+.metric-lg{
+  font-family:var(--mono);font-size:26px;font-weight:650;line-height:1;
+  letter-spacing:-.03em;font-variant-numeric:tabular-nums;
+  color:var(--md-on-surf);
+}
+.metric-lg small{
+  font-size:13px;font-weight:500;color:var(--md-on-surf-v);margin-left:2px;
+}
+.metric-sm{
+  font-family:var(--mono);font-size:12px;font-weight:600;
+  font-variant-numeric:tabular-nums;color:var(--md-tertiary);
+}
+
+/* M3 Expressive Thick-Track Brightness Slider (with physical stop gap) */
+.track-slider{
+  --track-active:var(--md-primary);
+  position:relative;height:48px;border-radius:16px;
+  cursor:ew-resize;touch-action:none;
+  display:flex;align-items:center;
+  transition:transform .2s var(--spring);
+}
+.track-slider.is-high{--track-active:var(--md-high-output)}
+.track-fill{
+  position:relative;height:100%;width:60%;
+  background:var(--track-active);
+  border-radius:16px 6px 6px 16px;
+  pointer-events:none;flex:0 0 auto;
+  transition:border-radius .22s var(--spring),background .18s var(--ease);
+}
+.track-slider.is-dragging .track-fill{border-radius:12px 4px 4px 12px}
+.track-gap{
+  width:14px;height:100%;flex:0 0 14px;
+  display:grid;place-items:center;pointer-events:none;
+}
+.track-handle{
+  width:4px;height:36px;border-radius:999px;
+  background:var(--track-active);
+  transition:height .22s var(--spring),width .22s var(--spring),background .18s var(--ease);
+}
+.track-slider.is-dragging .track-handle{width:3px;height:42px}
+.track-rest{
+  position:relative;flex:1;height:100%;min-width:0;overflow:hidden;
+  background:var(--md-surf-top);
+  border-radius:6px 16px 16px 6px;
+  pointer-events:none;
+  display:flex;align-items:center;justify-content:flex-end;
+}
+.track-stop{
+  width:5px;height:5px;margin-right:10px;flex:0 0 auto;border-radius:50%;
+  background:var(--md-on-surf-dim);
+}
+.track-slider input[type="range"]{
+  position:absolute;inset:0;width:100%;height:100%;
+  -webkit-appearance:none;appearance:none;
+  opacity:0;margin:0;cursor:ew-resize;
+}
+.track-slider input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:48px}
+.track-slider input::-moz-range-thumb{width:14px;height:48px;border:0}
+
+/* M3 Expressive Connected Segmented Button Group */
+.seg-group{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:3px;
+  margin-top:8px;
+}
+.seg-btn{
+  min-height:44px;border:none;
+  background:var(--md-surf-hi);color:var(--md-on-surf-v);
+  border-radius:6px;
+  font-family:var(--mono);font-size:12px;font-weight:600;
+  font-variant-numeric:tabular-nums;
+  cursor:pointer;
+  transition:
+    border-radius .26s var(--spring),
+    background .18s var(--ease),
+    color .18s var(--ease),
+    transform .2s var(--spring);
+}
+.seg-btn:first-child{border-top-left-radius:14px;border-bottom-left-radius:14px}
+.seg-btn:last-child{border-top-right-radius:14px;border-bottom-right-radius:14px}
+.seg-btn:hover{background:var(--md-surf-top);color:var(--md-on-surf)}
+.seg-btn:active{transform:scale(.96)}
+.seg-btn[aria-pressed="true"]{
+  background:var(--md-primary-ct);color:var(--md-on-primary-ct);
+  border-radius:999px;
+}
+
+/* Animation selection */
+.mode-section{padding:2px}
+.mode-section .panel-head{padding:0 2px;margin-bottom:8px}
+.mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.mode-tile{
+  min-height:48px;padding:6px 4px;
+  border:1px solid var(--md-outline-v);
+  border-radius:12px;
+  background:var(--md-surf-low);color:var(--md-on-surf);
+  font-size:14px;font-weight:600;cursor:pointer;
+  transition:
+    border-radius .28s var(--spring),
+    transform .22s var(--spring),
+    background .18s var(--ease),
+    border-color .18s var(--ease);
+}
+.mode-tile:hover{background:var(--md-surf-hi);border-color:var(--md-outline)}
+.mode-tile:active{transform:scale(.97)}
+.mode-tile[aria-pressed="true"]{
+  border-radius:22px;
+  border-color:var(--md-primary);
+}
+.breath-selector{position:relative;min-width:0}
+.breath-selector .mode-tile{
+  display:flex;align-items:center;justify-content:center;gap:5px;width:100%;
+}
+.breath-chevron{
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+  transition:transform .24s var(--spring);
+}
+.mode-tile[aria-expanded="true"] .breath-chevron{transform:rotate(180deg)}
+.breath-menu{
+  position:absolute;z-index:2;inset-block-start:calc(100% + 4px);inset-inline-start:0;
+  min-width:148px;padding:4px;
+  background:var(--md-surf-hi);border:1px solid var(--md-outline);
+  border-radius:18px;box-shadow:0 6px 16px rgba(0,0,0,.28);
+}
+.breath-menu:not([hidden]){
+  display:grid;gap:3px;
+  animation:preview-in .18s var(--ease) both;
+}
+.breath-option{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:48px;padding:0 12px;
+  border:0;border-radius:8px;
+  background:transparent;color:var(--md-on-surf);
+  font-size:14px;font-weight:600;text-align:start;cursor:pointer;
+  transition:background .18s var(--ease),border-radius .24s var(--spring);
+}
+.breath-option:hover,.breath-option:focus-visible{background:var(--md-surf-top)}
+.breath-option[aria-checked="true"]{
+  background:var(--md-primary-ct);color:var(--md-on-primary-ct);border-radius:14px;
+}
+.breath-option svg{
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;
+  visibility:hidden;
+}
+.breath-option[aria-checked="true"] svg{visibility:visible}
+
+/* Color picker */
+.color-readout{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.color-rgb{color:var(--md-on-surf-v);font-weight:500}
+.color-chip-live{
+  width:12px;height:12px;border-radius:4px;flex:0 0 auto;
+  border:1px solid rgba(255,255,255,.28);
+}
+.sv-pad{
+  position:relative;width:100%;height:102px;border-radius:16px;
+  border:1px solid var(--md-outline-v);
+  cursor:crosshair;touch-action:none;margin-bottom:4px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(0,0,0,.62) 100%),
+    linear-gradient(90deg, #FFFFFF 0%, var(--pure-hue,#F4B860) 100%);
+}
+.sv-thumb{
+  position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;
+  border-radius:50%;border:2.5px solid #FFFFFF;
+  box-shadow:0 0 0 1.5px rgba(0,0,0,.65);
+  pointer-events:none;
+}
+
+input[type="range"].hue-track{
+  --spectrum:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+  -webkit-appearance:none;appearance:none;display:block;
+  width:100%;height:44px;margin:0 0 4px;padding:0;
+  border-radius:10px;cursor:pointer;background:transparent;
+}
+.hue-track::-webkit-slider-runnable-track{
+  height:16px;border-radius:999px;background:var(--spectrum);
+}
+.hue-track::-moz-range-track{
+  height:16px;border-radius:999px;background:var(--spectrum);
+}
+.hue-track::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;margin-top:-3px;
+  width:22px;height:22px;border-radius:50%;
+  background:var(--thumb-hex,#F4B860);border:3px solid #FFFFFF;
+}
+.hue-track::-moz-range-thumb{
+  width:16px;height:16px;border-radius:50%;
+  background:var(--thumb-hex,#F4B860);border:3px solid #FFFFFF;
+}
+
+.swatch-grid{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;
+}
+.sw-dot{
+  min-height:42px;border-radius:10px;padding:0;
+  border:1px solid rgba(255,255,255,.14);cursor:pointer;
+  transition:border-radius .26s var(--spring),transform .22s var(--spring),border-color .16s;
+}
+.sw-dot:active{transform:scale(.92)}
+.sw-dot[aria-pressed="true"]{
+  border-radius:999px;
+  border:2px solid #FFFFFF;
+  transform:scale(1.04);
+}
+
+/* Toast */
+.toast{
+  position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));
+  transform:translate(-50%,14px);opacity:0;pointer-events:none;
+  padding:9px 16px;border-radius:999px;
+  background:var(--md-on-surf);color:var(--md-surface);
+  font-size:12.5px;font-weight:600;
+  transition:opacity .18s var(--ease),transform .26s var(--spring);
+  z-index:50;white-space:nowrap;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+.page-credit{
+  margin-top:auto;padding:4px 0;
+  color:#7B7E85;font:400 12px/1.5 var(--font);
+  text-align:right;
+}
+
+button:focus-visible,input:focus-visible,.sv-pad:focus-visible,
+.track-slider:has(input:focus-visible){
+  outline:2px solid var(--md-primary);outline-offset:2px;
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:.01ms !important;animation-duration:.01ms !important}
+}
+
+@media (max-width:355px){
+  .color-readout{font-size:11px;gap:5px}
+}
+
+@media (min-width:820px){
+  .app{max-width:880px;padding:26px 20px 28px;gap:16px}
+  .workspace{grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:18px;align-items:start}
+  .pane-primary,.pane-controls{gap:16px}
+  .stage-surface,.panel{padding:16px}
+  .stage-surface{gap:10px}
+  .panel .panel-head{margin-bottom:12px}
+  .sv-pad{height:130px}
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <!-- Minimalist Precision Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"/>
+          <polygon points="12,18 6.8,9 17.2,9"/>
+          <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+      <h1>ARC-91 反应炉灯控</h1>
+    </div>
+    <button class="status-chip" id="connBtn" type="button" data-state="demo" title="点击同步设备状态">
+      <span class="s-dot" aria-hidden="true"></span>
+      <span id="connText">本地预览</span>
+    </button>
+  </header>
+
+  <!-- Error / Offline State -->
+  <div class="err-banner" id="errBanner" role="alert">
+    <span id="errText">ESP32-C3 未响应，当前更改仅在本地预览。</span>
+    <button class="err-retry" id="retryBtn" type="button">重新连接</button>
+  </div>
+
+  <div class="workspace">
+    <div class="pane-primary">
+      <section class="stage-surface" aria-label="电源与灯板预览">
+        <div class="hero-bar">
+          <div class="hero-info">
+            <div class="hero-title" id="heroTitle">反应炉呼吸</div>
+          </div>
+          <button class="power-morph" id="powerBtn" type="button" aria-pressed="true" aria-label="开关灯">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+            <span id="powerText">已开启</span>
+          </button>
+        </div>
+
+        <div class="chamber">
+          <button class="preview-toggle" id="previewToggle" type="button" aria-expanded="false" aria-controls="previewCanvas">
+            <span class="preview-label" lang="en">PREVIEW</span>
+            <span class="preview-action">
+              <span id="previewAction">展开</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+            </span>
+          </button>
+          <div class="canvas-wrap" id="previewCanvas" hidden>
+            <canvas id="stage" width="600" height="600" role="img" aria-label="91 颗灯珠的光效预览"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Brightness -->
+      <section class="panel" aria-label="亮度调节">
+        <div class="panel-head">
+          <h2 class="panel-title">亮度</h2>
+          <span class="metric-lg" id="briVal">60<small>%</small></span>
+        </div>
+        <div class="track-slider" id="briTrack">
+          <div class="track-fill" id="briFill"></div>
+          <div class="track-gap" aria-hidden="true"><span class="track-handle"></span></div>
+          <div class="track-rest" aria-hidden="true"><span class="track-stop" id="briStop"></span></div>
+          <input id="briSlider" type="range" min="1" max="100" value="60" aria-label="亮度滑块">
+        </div>
+        <div class="seg-group" role="group" aria-label="快捷亮度档位">
+          <button class="seg-btn" type="button" data-bri="15">15%</button>
+          <button class="seg-btn" type="button" data-bri="40">40%</button>
+          <button class="seg-btn" type="button" data-bri="70">70%</button>
+          <button class="seg-btn" type="button" data-bri="100">100%</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="pane-controls">
+      <section class="mode-section" aria-label="动画模式">
+        <div class="panel-head">
+          <h2 class="panel-title">动画模式</h2>
+        </div>
+        <div class="mode-grid">
+          <div class="breath-selector" id="breathSelector">
+            <button class="mode-tile" id="breathButton" type="button" aria-pressed="true"
+                    aria-haspopup="menu" aria-expanded="false" aria-controls="breathMenu">
+              呼吸
+              <svg class="breath-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+            </button>
+            <div class="breath-menu" id="breathMenu" role="menu" aria-label="呼吸模式" hidden>
+              <button class="breath-option" type="button" data-mode="reactor" role="menuitemradio" aria-checked="true" tabindex="-1">
+                反应炉呼吸
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg>
+              </button>
+              <button class="breath-option" type="button" data-mode="breathe" role="menuitemradio" aria-checked="false" tabindex="-1">
+                纯色呼吸
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg>
+              </button>
+            </div>
+          </div>
+          <button class="mode-tile" type="button" data-mode="ripple" aria-pressed="false">逐层扩散</button>
+          <button class="mode-tile" type="button" data-mode="earth" aria-pressed="false">地球</button>
+          <button class="mode-tile" type="button" data-mode="solid" aria-pressed="false">静态常亮</button>
+          <button class="mode-tile" type="button" data-mode="orbit" aria-pressed="false">双环流光</button>
+          <button class="mode-tile" type="button" data-mode="rainbow" aria-pressed="false">星环虹彩</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="色彩控制">
+        <div class="panel-head">
+          <h2 class="panel-title">灯光色彩</h2>
+          <span class="metric-sm color-readout">
+            <span class="color-chip-live" id="liveChip" aria-hidden="true"></span>
+            <span id="hexReadout">#F4B860</span>
+            <span class="color-rgb" id="rgbReadout">RGB 244, 184, 96</span>
+          </span>
+        </div>
+        <div class="sv-pad" id="svPad" role="slider" tabindex="0" aria-label="色彩饱和度与明度"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="61"
+             aria-description="左右调节饱和度，上下调节明度">
+          <div class="sv-thumb" id="svThumb"></div>
+        </div>
+        <input class="hue-track" id="hueSlider" type="range" min="0" max="359" value="35" aria-label="色相">
+        <div class="swatch-grid" id="swatchGrid" role="group" aria-label="预设色盘"></div>
+      </section>
+    </div>
+  </div>
+  <footer class="page-credit" lang="en">
+    <div>Vibe coding by Zimeng</div>
+    <div>&copy; 2026 Zimeng. All rights reserved.</div>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* Exact 91-LED physical topology from src/led_layout.c (1-based IDs) */
+  const RINGS = [
+    [37,36,35,31,30,29,28,27,47,46,45,44,43,39,38],
+    [15,16,34,33,32,21,22,23,24,25,26,49,48,5,6,7,8,9,42,41,40,14],
+    [17,18,66,65,64,19,20,50,51,52,2,3,4,10,11,80,78,12,13],
+    [72,71,70,69,68,67,65,63,62,61,60,59,58,57,56,55,54,53,1,91,90,89,88,87,86,85,84,83,82,81,79,77,76,75,74,73]
+  ];
+  const LED_COUNT = 91;
+
+  // Coordinates and drive gains in WS2812 chain order, from led_earth_data.h.
+  // Coordinates are measured in hundredths of a millimeter, positive Y upwards.
+  const LED_XY = [
+    [0, -4200], [-303, -3675], [-606, -3150], [-909, -2625], [-1050, -1819],
+    [-1561, -1496], [-1819, -1050], [-2028, -544], [-2100, 0], [-2728, 525],
+    [-3031, 1050], [-2425, 2100], [-1819, 2100], [-953, 1871], [0, 2100],
+    [953, 1871], [1819, 2100], [2425, 2100], [3031, 1050], [2728, 525],
+    [2100, 0], [2028, -544], [1819, -1050], [1561, -1496], [1050, -1819],
+    [544, -2028], [303, -1575], [606, -1050], [909, -525], [1212, 0],
+    [1516, 525], [2028, 544], [1819, 1050], [1485, 1485], [1212, 1050],
+    [606, 1050], [0, 1050], [-606, 1050], [-1212, 1050], [-1485, 1485],
+    [-1819, 1050], [-2028, 544], [-1516, 525], [-1212, 0], [-909, -525],
+    [-606, -1050], [-303, -1575], [-544, -2028], [0, -2100], [909, -2625],
+    [606, -3150], [303, -3675], [729, -4136], [1436, -3947], [2100, -3637],
+    [2700, -3217], [3217, -2700], [3637, -2100], [3947, -1436], [4136, -729],
+    [4200, 0], [4136, 729], [3947, 1436], [3334, 1575], [3637, 2100],
+    [3031, 2100], [3217, 2700], [2700, 3217], [2100, 3637], [1436, 3947],
+    [729, 4136], [0, 4200], [-729, 4136], [-1436, 3947], [-2100, 3637],
+    [-2700, 3217], [-3217, 2700], [-3031, 2100], [-3637, 2100], [-3334, 1575],
+    [-3947, 1436], [-4136, 729], [-4200, 0], [-4136, -729], [-3947, -1436],
+    [-3637, -2100], [-3217, -2700], [-2700, -3217], [-2100, -3637], [-1436, -3947],
+    [-729, -4136],
+  ];
+  const EARTH_DRIVE = [
+    87, 103, 135, 255, 87, 255, 153, 229, 87, 255, 135, 125, 255,
+    242, 255, 242, 255, 125, 135, 255, 87, 229, 153, 255, 87, 87,
+    87, 112, 226, 107, 87, 87, 87, 87, 87, 105, 255, 105, 87,
+    87, 87, 87, 87, 107, 226, 112, 87, 87, 87, 255, 135, 103,
+    95, 189, 255, 255, 255, 255, 255, 255, 255, 192, 94, 102, 87,
+    108, 96, 191, 255, 255, 255, 255, 255, 255, 255, 191, 96, 108,
+    87, 102, 94, 192, 255, 255, 255, 255, 255, 255, 255, 189, 95,
+  ];
+  const EARTH_ROTATION_MS = 36000;
+  const EARTH_MAX_LEVEL = 8;
+  const EARTH_MAP_WIDTH = 72;
+  const EARTH_MAP_HEIGHT = 36;
+  // Natural Earth 1:110m land v5.1.2 (public domain), from led_earth_data.h.
+  // Each row contains 5-degree cells packed two per byte, western cell first.
+  const EARTH_LAND = Uint8Array.from(atob([
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    'AAAAAAAAAAAUeaqHd3q7t0IAAAERAAIQAAAAIgAAAAAAAAAA',
+    'AAAAAAACVkV6znSs7////yAAAFhRAAACQgABSLdAAAIxAAAA',
+    'EAEzEAAZqqSY3aQQP///+QAAAAATEABWBGe+///buUa4RAAB',
+    'lT3//97+7ezeuE20Cv/HQ0EAAEzf12i77d///////////+3+',
+    'Ai3/7//////5NXqAA8kAAkAACvuu/v//////////////+9/G',
+    'AASEEFv////6QY/JAAAAAAAmCMWO//////////////tCOJAA',
+    'AAEAAALP////+9//sAAAAAB9bN7///////////////5wBxAA',
+    'AAAAAAAt///////WZAAAAAAH////3f2///////////xQAAAA',
+    'AAAAAAAN//////wxAAAAAACcpov7Zul/////////73KBAAAA',
+    'AAAAAAAI/////+AAAAAAAACbaDJozv1////////9ShdAAAAA',
+    'AAAAAAAAjv///TAAAAAAAAC//6OEbv//////////QWIAAAAA',
+    'AAAAAAAAGO+yFxAAAAAAAAn/////7f2d////////MAAAAAAA',
+    'AAAgAAAAAl+BM1AAAAAAAE//////+f/rBO/8z/20IAAAAAAA',
+    'AAAQAAAAAAa7kSUgAAAAAF//////+6/EAG+QPfgQUAAAAAAA',
+    'AAAAAAAAAAAClQUyAAAAAF///////8cgAB4QBawBcQAAAAAA',
+    'AAAAAAAAAAAABZ/+YQAAAAf/z/////4QAANABEEEQwAAAAAA',
+    'AAAAAAAAAAAAAL///QAAAAAQBP///+QAAAAABqGpMgAAAAAA',
+    'AAAAAAAAAAAAAv///9gwAAAAAu///zAAAAAAAKO3Y3hgIAAA',
+    'AAAAAAAAAAAAAe/////wAAAAAH///QAAAAAAABVSMRS4IyAA',
+    'AAAAAAAAAAAAAH////9wAAAAAG///yMAAAAAAAAAE6NRAAAA',
+    'AAAAAAAAAAAAAAf///8wAAAAAJ//+T0AAAAAAAAAj/zUAAEC',
+    'AAAAAAAAAAAAAAH//+gAAAAAAD//8UoAAAAAAAA+///+MBEA',
+    'AAAAAAAAAAAAAAT//0AAAAAAAA3/gAEAAAAAAAA/////oAAA',
+    'AAAAAAAAAAAAAAb/6QAAAAAAAAbZEAAAAAAAAAAOx27/cAAA',
+    'AAAAAAAAAAAAAAr+YAAAAAAAAAAAAAAAAAAAAAABAAK6EAA1',
+    'AAAAAAAAAAAAAAzzAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAJy',
+    'AAAAAAAAAAAAAB+gAAAAAAAAAAAAAAAAARAAAAAAAAAAAAMQ',
+    'AAAAAAAAAAAAAAxgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    'AAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    'AAAAAAAAAAAAAAABIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    'AAAAAAAAAAAAAAF0AAAAAAAAAAEAMljLdgOKmcrJq7unQgAA',
+    'AAAAABI0MgWGZVvrAAAAACi8zu/u/////c///////////+oQ',
+    'AANHv////////9YwAWIWvO///////////////////////8EA',
+    'MyAXzv////////7NjMvN/////////////////////////6Uy',
+    '////7///////////////////////////////////////////',
+  ].join('')), byte => byte.charCodeAt(0));
+
+  const MODES = {
+    reactor: { name: '反应炉呼吸', usesColor: false },
+    ripple:  { name: '逐层扩散', usesColor: false },
+    breathe: { name: '纯色呼吸', usesColor: true },
+    earth:   { name: '地球', usesColor: false },
+    solid:   { name: '静态常亮', usesColor: true },
+    orbit:   { name: '双环流光', usesColor: true },
+    rainbow: { name: '星环虹彩', usesColor: false }
+  };
+
+  const PRESETS = [
+    { name: '装甲红',     hex: '#E6392F' },
+    { name: '钨丝金',     hex: '#F4B860' },
+    { name: '暖白 3000K', hex: '#FFE0B2' },
+    { name: '中性白',     hex: '#F5F7FA' },
+    { name: '冷白 6500K', hex: '#D4E6FF' },
+    { name: '电弧蓝',     hex: '#38BDF8' },
+    { name: '极光青',     hex: '#2DD4BF' },
+    { name: '翡翠绿',     hex: '#34D399' },
+    { name: '琥珀橙',     hex: '#FB923C' },
+    { name: '玫红',       hex: '#F472B6' },
+    { name: '靛蓝',       hex: '#6366F1' },
+    { name: '紫罗兰',     hex: '#A78BFA' }
+  ];
+
+  const state = {
+    power: true,
+    mode: 'reactor',
+    breathMode: 'reactor',
+    brightness: 60,
+    h: 35, s: 61, v: 96,
+    r: 244, g: 184, b: 96,
+    online: false
+  };
+
+  const $ = id => document.getElementById(id);
+  const previewToggle = $('previewToggle');
+  const previewAction = $('previewAction');
+  const previewCanvas = $('previewCanvas');
+  const stage = $('stage');
+  const ctx = stage.getContext('2d');
+  const connBtn = $('connBtn');
+  const connText = $('connText');
+  const errBanner = $('errBanner');
+  const errText = $('errText');
+  const retryBtn = $('retryBtn');
+  const heroTitle = $('heroTitle');
+  const powerBtn = $('powerBtn');
+  const powerText = $('powerText');
+  const briVal = $('briVal');
+  const briTrack = $('briTrack');
+  const briFill = $('briFill');
+  const briStop = $('briStop');
+  const briSlider = $('briSlider');
+  const segBtns = Array.from(document.querySelectorAll('[data-bri]'));
+  const modeBtns = Array.from(document.querySelectorAll('.mode-tile[data-mode]'));
+  const breathSelector = $('breathSelector');
+  const breathButton = $('breathButton');
+  const breathMenu = $('breathMenu');
+  const breathOptions = Array.from(breathMenu.querySelectorAll('[data-mode]'));
+  const svPad = $('svPad');
+  const svThumb = $('svThumb');
+  const hueSlider = $('hueSlider');
+  const liveChip = $('liveChip');
+  const swatchGrid = $('swatchGrid');
+  const hexReadout = $('hexReadout');
+  const rgbReadout = $('rgbReadout');
+  const toastEl = $('toast');
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function rgbToHex(r, g, b) {
+    return '#' + [r, g, b].map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  function hexToRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+    if (!m) return [244, 184, 96];
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function hsvToRgb(h, s, v) {
+    s /= 100; v /= 100;
+    const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r,g,b] = [c,x,0];
+    else if (h < 120) [r,g,b] = [x,c,0];
+    else if (h < 180) [r,g,b] = [0,c,x];
+    else if (h < 240) [r,g,b] = [0,x,c];
+    else if (h < 300) [r,g,b] = [x,0,c];
+    else [r,g,b] = [c,0,x];
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    let h = 0;
+    if (d !== 0) {
+      if (max === r) h = 60 * (((g - b) / d) % 6);
+      else if (max === g) h = 60 * ((b - r) / d + 2);
+      else h = 60 * ((r - g) / d + 4);
+    }
+    if (h < 0) h += 360;
+    const s = max === 0 ? 0 : (d / max) * 100;
+    return [Math.round(h) % 360, Math.round(s), Math.round(max * 100)];
+  }
+
+  let toastTimer = 0;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+
+  /* Build swatches */
+  const swatchBtns = PRESETS.map(p => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sw-dot';
+    btn.style.background = p.hex;
+    btn.title = p.name;
+    btn.setAttribute('aria-label', p.name);
+    btn.dataset.hex = p.hex;
+    btn.addEventListener('click', () => {
+      const [r, g, b] = hexToRgb(p.hex);
+      setColorRgb(r, g, b, true, true);
+    });
+    swatchGrid.appendChild(btn);
+    return btn;
+  });
+
+  function syncUI() {
+    const meta = MODES[state.mode] || MODES.reactor;
+    const hex = rgbToHex(state.r, state.g, state.b);
+
+    powerBtn.setAttribute('aria-pressed', String(state.power));
+    powerText.textContent = state.power ? '已开启' : '已关闭';
+
+    heroTitle.textContent = state.power ? meta.name : '灯板已熄灭';
+
+    briSlider.value = state.brightness;
+    const highOutput = state.brightness > 75;
+    briTrack.classList.toggle('is-high', highOutput);
+    briSlider.setAttribute('aria-valuetext', highOutput ? `${state.brightness}%，高亮度` : `${state.brightness}%`);
+    briVal.innerHTML = `${state.brightness}<small>%</small>`;
+    const ratio = (state.brightness - 1) / 99;
+    briFill.style.width = `calc((100% - 14px) * ${ratio.toFixed(4)})`;
+    briStop.style.opacity = state.brightness > 92 ? '0' : '1';
+    segBtns.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.bri) === state.brightness)));
+
+    modeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+    const isBreathing = state.mode === 'reactor' || state.mode === 'breathe';
+    if (isBreathing) state.breathMode = state.mode;
+    breathButton.setAttribute('aria-pressed', String(isBreathing));
+    breathButton.setAttribute('aria-description', isBreathing
+      ? `当前为${MODES[state.breathMode].name}，再次按下可切换`
+      : `按下启用${MODES[state.breathMode].name}`);
+    breathOptions.forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === state.breathMode)));
+
+    const pure = hsvToRgb(state.h, 100, 100);
+    const pureHex = rgbToHex(pure[0], pure[1], pure[2]);
+    svPad.style.setProperty('--pure-hue', pureHex);
+    svThumb.style.left = clamp(state.s, 0, 100) + '%';
+    const yPct = (100 - clamp(state.v, 38, 100)) / 62 * 100;
+    svThumb.style.top = clamp(yPct, 0, 100) + '%';
+    svPad.setAttribute('aria-valuenow', state.s);
+    svPad.setAttribute('aria-valuetext', `饱和度 ${state.s}%，明度 ${state.v}%`);
+
+    hueSlider.value = state.h;
+    hueSlider.style.setProperty('--thumb-hex', pureHex);
+    liveChip.style.background = hex;
+    hexReadout.textContent = hex;
+    rgbReadout.textContent = `RGB ${state.r}, ${state.g}, ${state.b}`;
+    swatchBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.hex === hex)));
+    queuePreviewFrame();
+  }
+
+  function setColorHsv(h, s, v, autoSwitch, immediate) {
+    state.h = clamp(Math.round(h), 0, 359);
+    state.s = clamp(Math.round(s), 0, 100);
+    state.v = clamp(Math.round(v), 38, 100);
+    const [r, g, b] = hsvToRgb(state.h, state.s, state.v);
+    state.r = r; state.g = g; state.b = b;
+    if (!state.power) state.power = true;
+    if (autoSwitch && !MODES[state.mode].usesColor) {
+      state.mode = 'solid';
+      showToast('已切换到静态常亮');
+    }
+    syncUI();
+    schedulePush(immediate);
+  }
+
+  function setColorRgb(r, g, b, autoSwitch, immediate) {
+    state.r = clamp(Math.round(r), 0, 255);
+    state.g = clamp(Math.round(g), 0, 255);
+    state.b = clamp(Math.round(b), 0, 255);
+    const [h, s, v] = rgbToHsv(state.r, state.g, state.b);
+    if (s > 2) state.h = h;
+    state.s = s;
+    state.v = Math.max(38, v);
+    if (!state.power) state.power = true;
+    if (autoSwitch && !MODES[state.mode].usesColor) {
+      state.mode = 'solid';
+      showToast('已切换到静态常亮');
+    }
+    syncUI();
+    schedulePush(immediate);
+  }
+
+  /* Interactions */
+  powerBtn.addEventListener('click', () => {
+    state.power = !state.power;
+    syncUI();
+    schedulePush(true);
+  });
+
+  briSlider.addEventListener('pointerdown', () => briTrack.classList.add('is-dragging'));
+  window.addEventListener('pointerup', () => briTrack.classList.remove('is-dragging'));
+  briSlider.addEventListener('input', () => {
+    state.brightness = Number(briSlider.value);
+    if (!state.power) state.power = true;
+    syncUI();
+    schedulePush(false);
+  });
+  briSlider.addEventListener('change', () => schedulePush(true));
+
+  segBtns.forEach(b => b.addEventListener('click', () => {
+    state.brightness = Number(b.dataset.bri);
+    if (!state.power) state.power = true;
+    syncUI();
+    schedulePush(true);
+  }));
+
+  function selectMode(mode) {
+    state.mode = mode;
+    state.power = true;
+    modeStarted = performance.now();
+    syncUI();
+    schedulePush(true);
+  }
+
+  modeBtns.forEach(b => b.addEventListener('click', () => selectMode(b.dataset.mode)));
+
+  function setBreathMenu(open, restoreFocus = false) {
+    breathMenu.hidden = !open;
+    breathButton.setAttribute('aria-expanded', String(open));
+    if (open) breathMenu.querySelector('[aria-checked="true"]').focus();
+    else if (restoreFocus) breathButton.focus();
+  }
+
+  breathButton.addEventListener('click', () => {
+    if (state.power && state.mode === state.breathMode) {
+      setBreathMenu(breathMenu.hidden);
+    } else {
+      selectMode(state.breathMode);
+    }
+  });
+  breathOptions.forEach(option => option.addEventListener('click', () => {
+    setBreathMenu(false, true);
+    if (option.dataset.mode !== state.mode) selectMode(option.dataset.mode);
+  }));
+  breathSelector.addEventListener('keydown', event => {
+    if (breathMenu.hidden) return;
+    const index = breathOptions.indexOf(document.activeElement);
+    switch (event.key) {
+      case 'ArrowDown':
+        breathOptions[(index + 1) % breathOptions.length].focus();
+        break;
+      case 'ArrowUp':
+        breathOptions.at(index <= 0 ? -1 : index - 1).focus();
+        break;
+      case 'Home':
+        breathOptions[0].focus();
+        break;
+      case 'End':
+        breathOptions.at(-1).focus();
+        break;
+      case 'Escape':
+        setBreathMenu(false, true);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+  breathSelector.addEventListener('focusout', event => {
+    if (!breathMenu.hidden && !breathSelector.contains(event.relatedTarget)) setBreathMenu(false);
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!breathMenu.hidden && !breathSelector.contains(event.target)) setBreathMenu(false);
+  });
+
+  function updatePad(cx, cy, autoSwitch) {
+    const rect = svPad.getBoundingClientRect();
+    const sx = clamp((cx - rect.left) / rect.width, 0, 1);
+    const sy = clamp((cy - rect.top) / rect.height, 0, 1);
+    setColorHsv(state.h, sx * 100, 100 - sy * 62, autoSwitch, false);
+  }
+  let dragPad = false;
+  svPad.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    dragPad = true;
+    svPad.setPointerCapture(e.pointerId);
+    updatePad(e.clientX, e.clientY, true);
+  });
+  svPad.addEventListener('pointermove', e => {
+    if (dragPad && e.isPrimary) updatePad(e.clientX, e.clientY, false);
+  });
+  svPad.addEventListener('lostpointercapture', e => {
+    if (!dragPad || !e.isPrimary) return;
+    dragPad = false;
+    schedulePush(true);
+  });
+  svPad.addEventListener('keydown', e => {
+    let ds = 0, dv = 0;
+    if (e.key === 'ArrowRight') ds = 5;
+    else if (e.key === 'ArrowLeft') ds = -5;
+    else if (e.key === 'ArrowUp') dv = 5;
+    else if (e.key === 'ArrowDown') dv = -5;
+    else return;
+    e.preventDefault();
+    setColorHsv(state.h, state.s + ds, state.v + dv, true, true);
+  });
+
+  hueSlider.addEventListener('input', () => {
+    setColorHsv(Number(hueSlider.value), Math.max(state.s, 15), state.v, true, false);
+  });
+  hueSlider.addEventListener('change', () => schedulePush(true));
+
+  /* ESP32-C3 esp_http_server REST Client */
+  let pushTimer = 0, inFlight = false, queued = false;
+  function setConn(kind, text) {
+    connBtn.dataset.state = kind;
+    connText.textContent = text;
+    errBanner.classList.toggle('show', kind === 'offline');
+  }
+  function schedulePush(immediate) {
+    clearTimeout(pushTimer);
+    if (immediate) { pushState(); return; }
+    pushTimer = setTimeout(pushState, 85);
+  }
+  async function pushState() {
+    if (inFlight) { queued = true; return; }
+    const payload = {
+      power: state.power,
+      mode: state.mode,
+      brightness: state.brightness,
+      color: [state.r, state.g, state.b]
+    };
+    if (location.protocol === 'file:') return;
+    inFlight = true;
+    setConn('sync', '同步中');
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 1800);
+      const res = await fetch('/api/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
+      });
+      clearTimeout(tid);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      state.online = true;
+      setConn('online', '已连接');
+    } catch {
+      if (state.online) {
+        errText.textContent = '与 ESP32-C3 通信超时，请确认设备供电与 Wi-Fi 连接。';
+        setConn('offline', '连接断开');
+      } else {
+        setConn('demo', '本地预览');
+      }
+    } finally {
+      inFlight = false;
+      if (queued) { queued = false; pushState(); }
+    }
+  }
+  async function fetchState() {
+    if (location.protocol === 'file:') {
+      setConn('demo', '本地预览');
+      return;
+    }
+    setConn('sync', '连接中');
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 1500);
+      const res = await fetch('/api/state', { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(tid);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d = await res.json();
+      if (typeof d.power === 'boolean') state.power = d.power;
+      if (typeof d.mode === 'string' && Object.hasOwn(MODES, d.mode) && d.mode !== state.mode) {
+        state.mode = d.mode;
+        modeStarted = performance.now();
+      }
+      if (typeof d.brightness === 'number') state.brightness = clamp(Math.round(d.brightness), 1, 100);
+      if (Array.isArray(d.color) && d.color.length === 3) {
+        const [h, s, v] = rgbToHsv(d.color[0], d.color[1], d.color[2]);
+        state.r = clamp(d.color[0], 0, 255);
+        state.g = clamp(d.color[1], 0, 255);
+        state.b = clamp(d.color[2], 0, 255);
+        if (s > 2) state.h = h;
+        state.s = s;
+        state.v = Math.max(38, v);
+      }
+      state.online = true;
+      setConn('online', '已连接');
+      syncUI();
+    } catch {
+      state.online = false;
+      setConn('demo', '本地预览');
+    }
+  }
+  connBtn.addEventListener('click', () => {
+    fetchState();
+    showToast(location.protocol === 'file:' ? '当前为本地静态预览模式' : '正在同步设备状态…');
+  });
+  retryBtn.addEventListener('click', () => fetchState());
+
+  /* =====================================================================
+     Real-time 91-LED Reactor Canvas Renderer (mirrors src/led_animation.c)
+     ===================================================================== */
+  const pixels = new Float32Array(LED_COUNT * 3);
+  // Precompute the tilted globe samples and optical gain, matching render_earth in led_animation.c.
+  const earthSamples = LED_XY.map(([ledX, ledY], index) => {
+    const x = ledX / 4260;
+    const y = ledY / 4260;
+    const z = Math.sqrt(1 - x * x - y * y);
+    const latitude = Math.asin(0.97815 * y + 0.20791 * x) * 180 / Math.PI;
+    const longitude = Math.atan2(0.97815 * x - 0.20791 * y, z) * 180 / Math.PI;
+    const gain = Math.round(EARTH_DRIVE[index] * 65536 / 255);
+    const rounding = (index * 73 + 37) & 255;
+    return { latitude, longitude, gain, rounding };
+  });
+  let modeStarted = performance.now();
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let previewFrame = 0;
+
+  function queuePreviewFrame() {
+    if (previewCanvas.hidden || previewFrame || !ctx) return;
+    previewFrame = requestAnimationFrame(render);
+  }
+
+  previewToggle.addEventListener('click', () => {
+    const open = previewCanvas.hidden;
+    previewCanvas.hidden = !open;
+    previewToggle.setAttribute('aria-expanded', String(open));
+    previewAction.textContent = open ? '收起' : '展开';
+    if (open) {
+      queuePreviewFrame();
+    } else {
+      cancelAnimationFrame(previewFrame);
+      previewFrame = 0;
+    }
+  });
+  reducedMotion.addEventListener('change', queuePreviewFrame);
+  new ResizeObserver(queuePreviewFrame).observe(previewCanvas);
+
+  function triVerts(r) {
+    const sx = Math.sqrt(3) * r / 2;
+    return [[0, -r / 2], [sx, -r / 2], [0, r], [-sx, -r / 2], [0, -r / 2]];
+  }
+  function quinticBreath(tMs, periodMs, riseMs, minGain) {
+    const phase = tMs % periodMs;
+    const x = phase <= riseMs ? phase / riseMs : (periodMs - phase) / (periodMs - riseMs);
+    const e = x * x * x * (10 + x * (-15 + 6 * x));
+    return minGain + (1 - minGain) * e;
+  }
+  function smoothstep01(t) { return t * t * (3 - 2 * t); }
+  function arcWeight(pos, head, len, radius) {
+    let d = Math.abs(pos - head);
+    if (d > len / 2) d = len - d;
+    if (d >= radius) return 0;
+    return smoothstep01((radius - d) / radius);
+  }
+  function setLed(id1, r, g, b) {
+    const k = (id1 - 1) * 3;
+    pixels[k] = r; pixels[k + 1] = g; pixels[k + 2] = b;
+  }
+  function paintRing(ringIdx, r, g, b) {
+    const ring = RINGS[ringIdx];
+    for (let i = 0; i < ring.length; i++) setLed(ring[i], r, g, b);
+  }
+
+  function earthLandCell(column, row) {
+    const pair = EARTH_LAND[row * (EARTH_MAP_WIDTH / 2) + (column >> 1)];
+    return column % 2 ? pair & 15 : pair >> 4;
+  }
+
+  function earthLandWeight(longitude, latitude) {
+    const x = ((longitude + 540) / 5 - 0.5) % EARTH_MAP_WIDTH;
+    const y = clamp((90 - latitude) / 5 - 0.5, 0, EARTH_MAP_HEIGHT - 1);
+    const left = Math.floor(x);
+    const right = (left + 1) % EARTH_MAP_WIDTH;
+    const top = Math.floor(y);
+    const bottom = Math.min(top + 1, EARTH_MAP_HEIGHT - 1);
+    const east = x - left;
+    const south = y - top;
+    const northLand = earthLandCell(left, top) * (1 - east) + earthLandCell(right, top) * east;
+    const southLand = earthLandCell(left, bottom) * (1 - east) + earthLandCell(right, bottom) * east;
+    return Math.round(17 * (northLand * (1 - south) + southLand * south));
+  }
+
+  function earthChannel(baseQ8, peakQ8, coast, gain, rounding) {
+    const mixedQ8 = Math.round((baseQ8 * (255 - coast) + peakQ8 * coast) / 255);
+    return (Math.round(mixedQ8 * gain / 65536) + rounding) >> 8;
+  }
+
+  function paintEarth(elapsed, brightness) {
+    const meridian = 18 - (elapsed % EARTH_ROTATION_MS) * 360 / EARTH_ROTATION_MS;
+    const exposure = brightness / EARTH_MAX_LEVEL;
+    for (let i = 0; i < earthSamples.length; i++) {
+      const { latitude, longitude, gain, rounding } = earthSamples[i];
+      const weight = earthLandWeight(longitude + meridian, latitude);
+      const coast = Math.round(255 * smoothstep01(weight / 255));
+      const green = earthChannel(2 * 256, 5 * 256, coast, gain, rounding);
+      const blue = earthChannel(EARTH_MAX_LEVEL * 256, 0, coast, gain, rounding);
+      setLed(i + 1, 0, green * exposure, blue * exposure);
+    }
+  }
+
+  function render(now) {
+    previewFrame = 0;
+    pixels.fill(0);
+    if (state.power) {
+      const elapsed = reducedMotion.matches ? 1600 : Math.max(0, now - modeStarted);
+      const bri = 0.16 + 0.84 * (state.brightness / 100);
+      const cr = state.r / 255, cg = state.g / 255, cb = state.b / 255;
+
+      if (state.mode === 'reactor') {
+        const gain = quinticBreath(elapsed, 6000, 2400, 0.625) * bri;
+        paintRing(2, 0.82 * gain, 0.05 * gain, 0.03 * gain);
+        paintRing(1, 0.44 * gain, 0.58 * gain, 0.76 * gain);
+        paintRing(0, 1.00 * gain, 1.00 * gain, 1.00 * gain);
+        const outer = RINGS[3], len = outer.length;
+        const goldHead = ((elapsed % 7200) / 7200) * len;
+        const silverHead = (goldHead + len / 2) % len;
+        for (let i = 0; i < len; i++) {
+          let r = 0.25, g = 0.27, b = 0.29;
+          const wg = arcWeight(i, goldHead, len, 7);
+          r = r * (1 - wg) + 1.00 * wg;
+          g = g * (1 - wg) + 0.68 * wg;
+          b = b * (1 - wg) + 0.16 * wg;
+          const ws = arcWeight(i, silverHead, len, 7);
+          r = r * (1 - ws) + 0.74 * ws;
+          g = g * (1 - ws) + 0.84 * ws;
+          b = b * (1 - ws) + 0.98 * ws;
+          setLed(outer[i], r * gain, g * gain, b * gain);
+        }
+      } else if (state.mode === 'ripple') {
+        const cycle = 4 * 350 + 600;
+        const step = Math.floor((elapsed % cycle) / 350);
+        for (let i = 1; i <= LED_COUNT; i++) {
+          setLed(i, 0.42 * bri, 0, 0);
+        }
+        if (step < 4) paintRing(step, bri, bri, bri);
+      } else if (state.mode === 'breathe') {
+        const gain = quinticBreath(elapsed, 4800, 2000, 0.18) * bri;
+        for (let i = 1; i <= LED_COUNT; i++) setLed(i, cr * gain, cg * gain, cb * gain);
+      } else if (state.mode === 'earth') {
+        paintEarth(elapsed, bri);
+      } else if (state.mode === 'solid') {
+        for (let i = 1; i <= LED_COUNT; i++) setLed(i, cr * bri, cg * bri, cb * bri);
+      } else if (state.mode === 'orbit') {
+        const gain = quinticBreath(elapsed, 5200, 2200, 0.55) * bri;
+        paintRing(2, cr * 0.35 * gain, cg * 0.35 * gain, cb * 0.35 * gain);
+        paintRing(0, (cr * 0.5 + 0.5) * gain, (cg * 0.5 + 0.5) * gain, (cb * 0.5 + 0.5) * gain);
+        const inner = RINGS[1], outer = RINGS[3];
+        const hIn = (1 - (elapsed % 4200) / 4200) * inner.length;
+        const hOut = ((elapsed % 5400) / 5400) * outer.length;
+        for (let i = 0; i < inner.length; i++) {
+          const w = Math.max(arcWeight(i, hIn, inner.length, 5), arcWeight(i, (hIn + inner.length / 2) % inner.length, inner.length, 5));
+          const k = (0.22 + 0.78 * w) * bri;
+          setLed(inner[i], (cr * 0.7 + 0.3 * w) * k, (cg * 0.7 + 0.3 * w) * k, (cb * 0.7 + 0.3 * w) * k);
+        }
+        for (let i = 0; i < outer.length; i++) {
+          const w = Math.max(arcWeight(i, hOut, outer.length, 7.5), arcWeight(i, (hOut + outer.length / 2) % outer.length, outer.length, 7.5));
+          const k = (0.18 + 0.82 * w) * bri;
+          setLed(outer[i], (cr + (1 - cr) * 0.25 * w) * k, (cg + (1 - cg) * 0.25 * w) * k, (cb + (1 - cb) * 0.25 * w) * k);
+        }
+      } else if (state.mode === 'rainbow') {
+        const baseHue = (elapsed / 22) % 360;
+        RINGS.forEach((ring, g) => {
+          for (let i = 0; i < ring.length; i++) {
+            const hue = (baseHue + g * 55 + (i / ring.length) * 360) % 360;
+            const [r, gr, b] = hsvToRgb(hue, 84, 100);
+            setLed(ring[i], (r / 255) * bri, (gr / 255) * bri, (b / 255) * bri);
+          }
+        });
+      }
+    }
+    drawStage();
+    if (state.power && state.mode !== 'solid' && !reducedMotion.matches) queuePreviewFrame();
+  }
+
+  function drawStage() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (stage.width !== w || stage.height !== h) {
+      stage.width = w; stage.height = h;
+    }
+    const size = Math.min(rect.width, rect.height);
+    const radius = size * 0.42;
+    const boardScale = radius / 4200;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.save();
+    ctx.translate(rect.width / 2, rect.height / 2);
+
+    /* Subtle dark machined optical ring */
+    ctx.strokeStyle = 'rgba(255,255,255,.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(0, 0, radius * 1.11, 0, Math.PI * 2); ctx.stroke();
+
+    if (state.mode !== 'earth') {
+      /* Four-layer geometric guide tracks */
+      ctx.strokeStyle = 'rgba(255,255,255,.085)';
+      for (const r of [radius, radius * 0.5]) {
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        const pts = triVerts(r);
+        ctx.beginPath();
+        pts.forEach((p, idx) => idx ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+        ctx.stroke();
+      }
+    }
+
+    const dotR = Math.max(2.2, radius * 0.024);
+    for (let i = 0; i < LED_COUNT; i++) {
+      const x = LED_XY[i][0] * boardScale;
+      const y = -LED_XY[i][1] * boardScale;
+      const r = pixels[i * 3], g = pixels[i * 3 + 1], b = pixels[i * 3 + 2];
+      const maxC = Math.max(r, g, b);
+
+      if (maxC < 0.01) {
+        ctx.fillStyle = 'rgba(255,255,255,.11)';
+        ctx.beginPath(); ctx.arc(x, y, dotR * 0.8, 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
+      const rr = Math.round(255 * Math.pow(clamp(r, 0, 1), 0.55));
+      const gg = Math.round(255 * Math.pow(clamp(g, 0, 1), 0.55));
+      const bb = Math.round(255 * Math.pow(clamp(b, 0, 1), 0.55));
+
+      const haloR = dotR * (3.5 + 1.9 * maxC);
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, haloR);
+      grad.addColorStop(0, `rgba(${rr},${gg},${bb},${(0.62 * maxC).toFixed(3)})`);
+      grad.addColorStop(0.4, `rgba(${rr},${gg},${bb},${(0.22 * maxC).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${rr},${gg},${bb},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(x, y, haloR, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+      ctx.beginPath(); ctx.arc(x, y, dotR, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = `rgba(255,255,255,${(0.32 + 0.44 * maxC).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, dotR * 0.42, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  syncUI();
+  fetchState();
+})();
+</script>
+</body>
+</html>
