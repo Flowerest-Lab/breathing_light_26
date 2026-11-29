@@ -9,6 +9,7 @@
 
 typedef struct {
     bool power;
+    bool button_preset;
     led_mode_t mode;
     uint8_t brightness;
     led_rgb_t color;

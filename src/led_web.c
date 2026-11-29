@@ -13,8 +13,8 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 
-#define AP_SSID "ARC-91"
-#define AP_PASSWORD "arc91-7278c8459c"
+#define AP_SSID "Light"
+#define AP_PASSWORD "26114514"
 
 extern const unsigned char web_index_start[] asm("_binary_web_index_html_start");
 extern const unsigned char web_index_end[] asm("_binary_web_index_html_end");
@@ -27,13 +27,15 @@ static const char *const mode_names[] = {
     [LED_MODE_BREATHE] = "breathe",
     [LED_MODE_ORBIT] = "orbit",
     [LED_MODE_RAINBOW] = "rainbow",
+    [LED_MODE_TRAIL] = "trail",
+    [LED_MODE_OCEAN] = "ocean",
 };
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static led_web_state_t state = {
     .power = true,
     .mode = LED_MODE_IDLE,
-    .brightness = 13,
+    .brightness = (BASE_RED_LEVEL * 100U + WEB_MAX_LEVEL / 2U) / WEB_MAX_LEVEL,
     .color = {255, 0, 0},
 };
 
@@ -53,7 +55,8 @@ static uint32_t milliseconds(void)
 void led_web_select_button(led_mode_t mode)
 {
     taskENTER_CRITICAL(&state_lock);
-    state.brightness = 100;
+    state.brightness = (REACTOR_MAX_LEVEL * 100U + WEB_MAX_LEVEL / 2U) / WEB_MAX_LEVEL;
+    state.button_preset = true;
     state.power = true;
     state.mode = mode;
     state.started_ms = milliseconds();
@@ -65,7 +68,7 @@ static void update_state(led_web_state_t updated)
 {
     taskENTER_CRITICAL(&state_lock);
     const led_mode_t displayed_mode = state.mode == LED_MODE_IDLE ? LED_MODE_SOLID : state.mode;
-    if (updated.power != state.power || updated.mode != displayed_mode ||
+    if (state.button_preset || updated.power != state.power || updated.mode != displayed_mode ||
         updated.brightness != state.brightness ||
         updated.color.red != state.color.red || updated.color.green != state.color.green ||
         updated.color.blue != state.color.blue) {
@@ -105,7 +108,7 @@ static bool read_state(const cJSON *json, led_web_state_t *out)
         return false;
     }
 
-    for (led_mode_t i = LED_MODE_RIPPLE; i <= LED_MODE_RAINBOW; ++i) {
+    for (led_mode_t i = LED_MODE_RIPPLE; i <= LED_MODE_OCEAN; ++i) {
         if (strcmp(mode->valuestring, mode_names[i]) == 0) {
             out->mode = i;
             out->power = cJSON_IsTrue(power);

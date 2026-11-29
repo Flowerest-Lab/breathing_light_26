@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "led_earth_data.h"
+#include "led_fastled.h"
 
 static void paint_ring(unsigned ring_index, led_rgb_t color,
                        led_rgb_t pixels[LED_COUNT])
@@ -127,12 +128,23 @@ static void paint_pixel(size_t index, led_rgb_q8_t color, uint32_t gain_q16,
     }
 }
 
-static void paint_ring_scaled(unsigned ring_index, led_rgb_q8_t color,
-                                uint32_t gain_q16, led_rgb_t pixels[LED_COUNT])
+static void paint_visible_pixel(size_t index, led_rgb_q8_t color, uint32_t gain_q16,
+                                led_rgb_t pixels[LED_COUNT])
+{
+    paint_pixel(index, color, gain_q16, pixels);
+    const uint16_t red_green = color.red > color.green ? color.red : color.green;
+    const uint16_t peak = red_green > color.blue ? red_green : color.blue;
+    if (gain_q16 && peak && !pixels[index].red && !pixels[index].green && !pixels[index].blue) {
+        pixels[index] = (led_rgb_t){color.red == peak, color.green == peak, color.blue == peak};
+    }
+}
+
+static void paint_visible_ring(unsigned ring_index, led_rgb_q8_t color,
+                               uint32_t gain_q16, led_rgb_t pixels[LED_COUNT])
 {
     const led_ring_t *ring = &led_rings[ring_index];
     for (size_t i = 0; i < ring->count; ++i) {
-        paint_pixel((size_t)ring->numbers[i] - 1U, color, gain_q16, pixels);
+        paint_visible_pixel((size_t)ring->numbers[i] - 1U, color, gain_q16, pixels);
     }
 }
 
@@ -141,7 +153,8 @@ _Static_assert(REACTOR_RISE_MS > 0 && REACTOR_RISE_MS < REACTOR_BREATH_MS,
 _Static_assert(REACTOR_MIN_GAIN_Q8 > 0 && REACTOR_MIN_GAIN_Q8 <= 256,
                "The reactor brightness floor must be in (0, 1]");
 
-static void render_reactor(uint32_t elapsed_ms, led_rgb_t pixels[LED_COUNT])
+static void render_reactor(uint32_t elapsed_ms, uint32_t brightness_gain,
+                           led_rgb_t pixels[LED_COUNT])
 {
     for (size_t i = 0; i < LED_COUNT; ++i) {
         pixels[i] = (led_rgb_t) {0, 0, 0};
@@ -149,14 +162,15 @@ static void render_reactor(uint32_t elapsed_ms, led_rgb_t pixels[LED_COUNT])
 
     /* Red armor outline, cool metal circle, neutral white core.
        One shared envelope makes every layer breathe together. */
-    const uint32_t gain_q16 = breath_gain_q16(elapsed_ms, REACTOR_BREATH_MS,
+    const uint32_t breath = breath_gain_q16(elapsed_ms, REACTOR_BREATH_MS,
                                             REACTOR_RISE_MS, REACTOR_MIN_GAIN_Q8 * 256U);
-    paint_ring_scaled(2, (led_rgb_q8_t) {6U * 256U, 0, 0},
+    const uint32_t gain_q16 = multiply_gain(brightness_gain, breath);
+    paint_visible_ring(2, (led_rgb_q8_t) {6U * 256U, 0, 0},
                        gain_q16, pixels);
-    paint_ring_scaled(1, (led_rgb_q8_t) {3U * 256U, 4U * 256U, 5U * 256U},
+    paint_visible_ring(1, (led_rgb_q8_t) {3U * 256U, 4U * 256U, 5U * 256U},
                        gain_q16, pixels);
     const uint16_t core = REACTOR_MAX_LEVEL * 256U;
-    paint_ring_scaled(0, (led_rgb_q8_t) {core, core, core}, gain_q16, pixels);
+    paint_visible_ring(0, (led_rgb_q8_t) {core, core, core}, gain_q16, pixels);
 
     /* Two broad opposite arcs rotate in the supplied outer-circle order. */
     const led_ring_t *outer = &led_rings[3];
@@ -174,7 +188,7 @@ static void render_reactor(uint32_t elapsed_ms, led_rgb_t pixels[LED_COUNT])
                           arc_weight(position, silver_head, length, 7U * 256U));
         const size_t index = (size_t)outer->numbers[i] - 1U;
         /* Outer-circle motion owns shared LED65 in this mode. */
-        paint_pixel(index, color, gain_q16, pixels);
+        paint_visible_pixel(index, color, gain_q16, pixels);
     }
 }
 
@@ -249,7 +263,7 @@ void led_animation_render_mode(led_mode_t mode, uint32_t elapsed_ms,
         const uint32_t cycle_ms = LED_RING_COUNT * WHITE_RING_MS + RED_PAUSE_MS;
         led_animation_render((elapsed_ms % cycle_ms) / WHITE_RING_MS, pixels);
     } else if (mode == LED_MODE_REACTOR) {
-        render_reactor(elapsed_ms, pixels);
+        render_reactor(elapsed_ms, 65536U, pixels);
     } else if (mode == LED_MODE_EARTH) {
         render_earth(elapsed_ms, 65536U, pixels);
     } else {
@@ -267,26 +281,6 @@ static led_rgb_q8_t input_color(led_rgb_t rgb, unsigned peak)
     };
 }
 
-static void paint_visible_pixel(size_t index, led_rgb_q8_t color, uint32_t gain_q16,
-                                led_rgb_t pixels[LED_COUNT])
-{
-    paint_pixel(index, color, gain_q16, pixels);
-    const uint16_t red_green = color.red > color.green ? color.red : color.green;
-    const uint16_t peak = red_green > color.blue ? red_green : color.blue;
-    if (gain_q16 && peak && !pixels[index].red && !pixels[index].green && !pixels[index].blue) {
-        pixels[index] = (led_rgb_t){color.red == peak, color.green == peak, color.blue == peak};
-    }
-}
-
-static void paint_visible_ring(unsigned ring_index, led_rgb_q8_t color,
-                               uint32_t gain_q16, led_rgb_t pixels[LED_COUNT])
-{
-    const led_ring_t *ring = &led_rings[ring_index];
-    for (size_t i = 0; i < ring->count; ++i) {
-        paint_visible_pixel((size_t)ring->numbers[i] - 1U, color, gain_q16, pixels);
-    }
-}
-
 static void fill_pixels(led_rgb_q8_t color, uint32_t gain_q16,
                         led_rgb_t pixels[LED_COUNT])
 {
@@ -298,7 +292,7 @@ static void fill_pixels(led_rgb_q8_t color, uint32_t gain_q16,
 static void render_orbit(uint32_t elapsed_ms, led_rgb_q8_t color,
                          uint32_t gain_q16, led_rgb_t pixels[LED_COUNT])
 {
-    const unsigned peak = REACTOR_MAX_LEVEL * 256U;
+    const unsigned peak = WEB_MAX_LEVEL * 256U;
     const led_rgb_q8_t white = {peak, peak, peak};
     const uint32_t breath = multiply_gain(gain_q16, breath_gain_q16(elapsed_ms, 5200, 2200, 36045));
     paint_visible_ring(2, color, breath * 35U / 100U, pixels);
@@ -324,36 +318,6 @@ static void render_orbit(uint32_t elapsed_ms, led_rgb_q8_t color,
             const uint32_t gain = gain_q16 * (base * 255U + (100U - base) * weight)
                                   / 25500U;
             paint_visible_pixel((size_t)ring->numbers[i] - 1U, mix_color(color, white, tint), gain, pixels);
-        }
-    }
-}
-
-static led_rgb_q8_t rainbow_color(unsigned hue)
-{
-    const uint16_t peak = REACTOR_MAX_LEVEL * 256U;
-    const uint16_t low = (peak * 16U + 50U) / 100U;
-    const unsigned offset = hue % 60U;
-    const uint16_t rising = low + (peak - low) * offset / 60U;
-    const uint16_t falling = peak - (peak - low) * offset / 60U;
-    switch (hue / 60U) {
-        case 0: return (led_rgb_q8_t){peak, rising, low};
-        case 1: return (led_rgb_q8_t){falling, peak, low};
-        case 2: return (led_rgb_q8_t){low, peak, rising};
-        case 3: return (led_rgb_q8_t){low, falling, peak};
-        case 4: return (led_rgb_q8_t){rising, low, peak};
-        default: return (led_rgb_q8_t){peak, low, falling};
-    }
-}
-
-static void render_rainbow(uint32_t elapsed_ms, uint32_t gain_q16,
-                           led_rgb_t pixels[LED_COUNT])
-{
-    const unsigned base_hue = (elapsed_ms / 22U) % 360U;
-    for (unsigned r = 0; r < LED_RING_COUNT; ++r) {
-        const led_ring_t *ring = &led_rings[r];
-        for (size_t i = 0; i < ring->count; ++i) {
-            const unsigned hue = (base_hue + r * 55U + i * 360U / ring->count) % 360U;
-            paint_visible_pixel((size_t)ring->numbers[i] - 1U, rainbow_color(hue), gain_q16, pixels);
         }
     }
 }
@@ -393,12 +357,13 @@ static void render_solid_breath(uint32_t elapsed_ms, led_rgb_q8_t color,
     }
 }
 
-static uint8_t dim_lit_channel(uint8_t level, unsigned percent)
+static uint8_t scale_ripple_channel(uint8_t value, unsigned percent)
 {
-    if (!level || !percent) {
+    if (!value || !percent) {
         return 0;
     }
-    const unsigned scaled = (level * percent + 50U) / 100U;
+    const unsigned divisor = REACTOR_MAX_LEVEL * 100U;
+    const unsigned scaled = (value * WEB_MAX_LEVEL * percent + divisor / 2U) / divisor;
     return scaled ? (uint8_t)scaled : 1;
 }
 
@@ -407,40 +372,46 @@ void led_animation_render_controlled(led_mode_t mode, uint32_t elapsed_ms,
                                      led_rgb_t pixels[LED_COUNT])
 {
     const unsigned percent = brightness > 100 ? 100 : brightness;
-    const uint32_t full_gain = 65536U;
-    const led_rgb_q8_t rgb = input_color(color, REACTOR_MAX_LEVEL);
+    const uint32_t gain = (percent * 65536U + 50U) / 100U;
+    const led_rgb_q8_t rgb = input_color(color, WEB_MAX_LEVEL);
 
     switch (mode) {
-        case LED_MODE_EARTH:
-            // Keep land and ocean gains fractional until each LED is quantized.
-            render_earth(elapsed_ms, (percent * full_gain + 50U) / 100U, pixels);
-            return;
+        case LED_MODE_EARTH: {
+            // Keep the map's per-pixel optical gains fractional before quantization.
+            const uint32_t web_gain = (gain * WEB_MAX_LEVEL + EARTH_MAX_LEVEL / 2U) / EARTH_MAX_LEVEL;
+            render_earth(elapsed_ms, web_gain, pixels);
+            break;
+        }
+        case LED_MODE_REACTOR: {
+            const uint32_t web_gain = (gain * WEB_MAX_LEVEL + REACTOR_MAX_LEVEL / 2U) / REACTOR_MAX_LEVEL;
+            render_reactor(elapsed_ms, web_gain, pixels);
+            break;
+        }
         case LED_MODE_RIPPLE:
-        case LED_MODE_REACTOR:
             led_animation_render_mode(mode, elapsed_ms, pixels);
+            for (size_t i = 0; i < LED_COUNT; ++i) {
+                pixels[i].red = scale_ripple_channel(pixels[i].red, percent);
+                pixels[i].green = scale_ripple_channel(pixels[i].green, percent);
+                pixels[i].blue = scale_ripple_channel(pixels[i].blue, percent);
+            }
             break;
         case LED_MODE_SOLID:
-            fill_pixels(rgb, full_gain, pixels);
+            fill_pixels(rgb, gain, pixels);
             break;
         case LED_MODE_BREATHE:
             render_solid_breath(elapsed_ms, rgb, percent, pixels);
-            return;
+            break;
         case LED_MODE_ORBIT:
-            render_orbit(elapsed_ms, rgb, full_gain, pixels);
+            render_orbit(elapsed_ms, rgb, gain, pixels);
             break;
         case LED_MODE_RAINBOW:
-            render_rainbow(elapsed_ms, full_gain, pixels);
+        case LED_MODE_TRAIL:
+        case LED_MODE_OCEAN:
+            led_fastled_render(mode, elapsed_ms, color,
+                               (uint8_t)((WEB_MAX_LEVEL * percent + 50U) / 100U), pixels);
             break;
         default:
             led_animation_render_mode(LED_MODE_IDLE, elapsed_ms, pixels);
             break;
-    }
-
-    if (percent < 100) {
-        for (size_t i = 0; i < LED_COUNT; ++i) {
-            pixels[i].red = dim_lit_channel(pixels[i].red, percent);
-            pixels[i].green = dim_lit_channel(pixels[i].green, percent);
-            pixels[i].blue = dim_lit_channel(pixels[i].blue, percent);
-        }
     }
 }

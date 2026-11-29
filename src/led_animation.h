@@ -11,6 +11,7 @@ enum {
     WHITE_RING_MS = 350,
     RED_PAUSE_MS = 600,
     FRAME_INTERVAL_MS = 25,
+    WEB_MAX_LEVEL = 64,
     REACTOR_ROTATION_MS = 7200,
     REACTOR_BREATH_MS = 6000,
     REACTOR_RISE_MS = 2400,
@@ -35,9 +36,14 @@ typedef enum {
     LED_MODE_BREATHE,
     LED_MODE_ORBIT,
     LED_MODE_RAINBOW,
+    LED_MODE_TRAIL,
+    LED_MODE_OCEAN,
 } led_mode_t;
 
 /* Steps 0..3 highlight one ring. Any other step restores the red background. */
+#ifdef __cplusplus
+extern "C" {
+#endif
 void led_animation_render(unsigned step, led_rgb_t pixels[LED_COUNT]);
 
 void led_animation_render_mode(led_mode_t mode, uint32_t elapsed_ms,
@@ -47,4 +53,7 @@ void led_animation_render_controlled(led_mode_t mode, uint32_t elapsed_ms,
                                      led_rgb_t color, uint8_t brightness,
                                      led_rgb_t pixels[LED_COUNT]);
 
+#ifdef __cplusplus
+}
+#endif
 #endif

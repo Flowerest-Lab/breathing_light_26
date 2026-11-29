@@ -144,7 +144,9 @@ void loop(void)
     const bool animated = state.mode != LED_MODE_IDLE && state.mode != LED_MODE_SOLID;
     if (state.revision != last_revision ||
         (state.power && animated && now_ms - last_frame_ms >= FRAME_INTERVAL_MS)) {
-        if (state.power) {
+        if (state.power && state.button_preset) {
+            led_animation_render_mode(state.mode, now_ms - state.started_ms, pixels);
+        } else if (state.power) {
             led_animation_render_controlled(state.mode, now_ms - state.started_ms,
                                              state.color, state.brightness, pixels);
         } else {

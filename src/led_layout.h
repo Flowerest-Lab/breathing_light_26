@@ -15,6 +15,12 @@ typedef struct {
 } led_ring_t;
 
 /* Innermost triangle, inner circle, outer triangle, outer circle. */
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern const led_ring_t led_rings[LED_RING_COUNT];
+#ifdef __cplusplus
+}
+#endif
 
 #endif
