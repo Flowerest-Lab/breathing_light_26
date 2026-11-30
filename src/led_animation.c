@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "led_earth_data.h"
+#include "led_earth_coast.h"
 #include "led_fastled.h"
 
 static void paint_ring(unsigned ring_index, led_rgb_t color,
@@ -197,60 +198,26 @@ _Static_assert(sizeof(earth_led_xy) / sizeof(earth_led_xy[0]) == LED_COUNT,
 _Static_assert(sizeof(earth_fill_drive) == LED_COUNT,
                "Each LED needs a diffusion gain");
 
-static float land_cell(unsigned column, unsigned row)
-{
-    const uint8_t pair = earth_land[row][column / 2U];
-    return (column & 1U) ? pair & 15U : pair >> 4U;
-}
-
-static uint8_t land_weight(float longitude, float latitude)
-{
-    /* The renderer supplies longitude in [-450, 110]. Wrap across the date line. */
-    float x = (longitude + 540.0f) / 5.0f - 0.5f;
-    if (x >= EARTH_MAP_WIDTH) {
-        x -= EARTH_MAP_WIDTH;
-    }
-    const float y = fmaxf(0.0f, fminf(EARTH_MAP_HEIGHT - 1.0f,
-                                     (90.0f - latitude) / 5.0f - 0.5f));
-    const unsigned left = (unsigned)x;
-    const unsigned top = (unsigned)y;
-    const unsigned right = (left + 1U) % EARTH_MAP_WIDTH;
-    const unsigned bottom = top + (top + 1U < EARTH_MAP_HEIGHT);
-    const float east = x - left;
-    const float south = y - top;
-    const float north_land = land_cell(left, top) * (1.0f - east)
-                             + land_cell(right, top) * east;
-    const float south_land = land_cell(left, bottom) * (1.0f - east)
-                             + land_cell(right, bottom) * east;
-    return (uint8_t)(17.0f * (north_land * (1.0f - south) + south_land * south) + 0.5f);
-}
-
 static void render_earth(uint32_t elapsed_ms, uint32_t brightness_gain,
                          led_rgb_t pixels[LED_COUNT])
 {
-    /* Place Africa near the center at startup, then rotate only the surface. */
-    const float meridian = 18.0f - (elapsed_ms % EARTH_ROTATION_MS)
-                                   * (360.0f / EARTH_ROTATION_MS);
-    const float degrees = 57.2957795f;
-    const led_rgb_q8_t ocean = {0, 2U * 256U, EARTH_MAX_LEVEL * 256U};
-    /* Green is more luminous per step. Keep land at a lower channel value
-       so the palette is close to even brightness across coastlines. */
-    const led_rgb_q8_t land = {0, 5U * 256U, 0};
+    const uint32_t position = (elapsed_ms % EARTH_ROTATION_MS) * EARTH_COAST_FRAMES;
+    const unsigned frame = position / EARTH_ROTATION_MS;
+    const unsigned next = (frame + 1U) % EARTH_COAST_FRAMES;
+    const uint32_t fraction = position % EARTH_ROTATION_MS;
+    const uint32_t peak_q8 = EARTH_MAX_LEVEL * 256U;
 
     for (size_t i = 0; i < LED_COUNT; ++i) {
-        /* The 42 mm ring falls just inside the virtual sphere's silhouette. */
-        const float x = earth_led_xy[i][0] / 4260.0f;
-        const float y = earth_led_xy[i][1] / 4260.0f;
-        const float z = sqrtf(1.0f - x * x - y * y);
-        /* A slight tilt keeps the north-south axis visible against the board. */
-        const float axis_y = 0.97815f * y + 0.20791f * x;
-        const float axis_x = 0.97815f * x - 0.20791f * y;
-        const float latitude = asinf(axis_y) * degrees;
-        const float longitude = atan2f(axis_x, z) * degrees + meridian;
-
-        const uint8_t coast = ease(land_weight(longitude, latitude));
-        const led_rgb_q8_t color = mix_color(ocean, land, coast);
-        /* Constant optical compensation in board coordinates. */
+        const uint32_t coast = ((uint32_t)earth_coast[frame][i] * (EARTH_ROTATION_MS - fraction)
+                                + (uint32_t)earth_coast[next][i] * fraction
+                                + EARTH_ROTATION_MS / 2U) / EARTH_ROTATION_MS;
+        /* The fitted land coverage coordinates neighboring emitters. Interpolate
+           before quantizing so rotation remains continuous between stored samples. */
+        const led_rgb_q8_t color = {
+            0,
+            (uint16_t)(peak_q8 / 4U + ((peak_q8 * 3U / 8U) * coast + 32767U) / 65535U),
+            (uint16_t)((peak_q8 * (65535U - coast) + 32767U) / 65535U),
+        };
         const uint32_t gain = ((uint32_t)earth_fill_drive[i] * 65536U + 127U) / 255U;
         paint_pixel(i, color, multiply_gain(brightness_gain, gain), pixels);
     }
@@ -407,6 +374,7 @@ void led_animation_render_controlled(led_mode_t mode, uint32_t elapsed_ms,
         case LED_MODE_RAINBOW:
         case LED_MODE_TRAIL:
         case LED_MODE_OCEAN:
+        case LED_MODE_LAVA:
             led_fastled_render(mode, elapsed_ms, color,
                                (uint8_t)((WEB_MAX_LEVEL * percent + 50U) / 100U), pixels);
             break;

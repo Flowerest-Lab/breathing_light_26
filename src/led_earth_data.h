@@ -26,17 +26,18 @@ static const int16_t earth_led_xy[][2] = {
     { -729, -4136},
 };
 
-/* Drive on a 0..255 scale. The fit targets even light inside a 40 mm
-   radius with a soft falloff beyond it. The model weights gaps twice and
-   uses Gaussian diffusion at 4.5, 5.7 and 6.7 mm sigma. */
+/* Per-LED drive fitted for estimated 2.5, 3.5 and 4.5 mm source-to-film
+   distances. Dark-gap samples have three times the fitting weight.
+   With a 64-level blue peak, dense emitters are about 13..18 and
+   selected gap-facing emitters can reach 50..64. */
 static const uint8_t earth_fill_drive[] = {
-    87, 103, 135, 255, 87, 255, 153, 229, 87, 255, 135, 125, 255,
-    242, 255, 242, 255, 125, 135, 255, 87, 229, 153, 255, 87, 87,
-    87, 112, 226, 107, 87, 87, 87, 87, 87, 105, 255, 105, 87,
-    87, 87, 87, 87, 107, 226, 112, 87, 87, 87, 255, 135, 103,
-    95, 189, 255, 255, 255, 255, 255, 255, 255, 192, 94, 102, 87,
-    108, 96, 191, 255, 255, 255, 255, 255, 255, 255, 191, 96, 108,
-    87, 102, 94, 192, 255, 255, 255, 255, 255, 255, 255, 189, 95,
+    77, 54, 85, 97, 77, 92, 84, 88, 74, 97, 84, 86, 101,
+    102, 131, 103, 100, 86, 84, 97, 74, 88, 85, 92, 76, 53,
+    56, 85, 91, 85, 56, 54, 65, 57, 57, 87, 93, 88, 57,
+    58, 64, 53, 56, 85, 91, 85, 56, 53, 65, 96, 84, 54,
+    123, 181, 207, 209, 208, 209, 209, 220, 237, 182, 119, 54, 78,
+    54, 114, 180, 192, 228, 223, 255, 224, 207, 198, 176, 116, 54,
+    80, 54, 116, 193, 189, 233, 216, 225, 217, 215, 214, 183, 124,
 };
 
 enum { EARTH_MAP_WIDTH = 72, EARTH_MAP_HEIGHT = 36 };

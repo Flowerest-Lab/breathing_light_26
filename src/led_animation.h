@@ -17,8 +17,8 @@ enum {
     REACTOR_RISE_MS = 2400,
     REACTOR_MIN_GAIN_Q8 = 160, /* 62.5% of the low-brightness peak. */
     REACTOR_MAX_LEVEL = 8,
-    EARTH_ROTATION_MS = 36000,
-    EARTH_MAX_LEVEL = 8,
+    EARTH_ROTATION_MS = 18000,
+    EARTH_MAX_LEVEL = 64,
 };
 
 typedef struct {
@@ -38,6 +38,7 @@ typedef enum {
     LED_MODE_RAINBOW,
     LED_MODE_TRAIL,
     LED_MODE_OCEAN,
+    LED_MODE_LAVA,
 } led_mode_t;
 
 /* Steps 0..3 highlight one ring. Any other step restores the red background. */

@@ -29,6 +29,7 @@ static const char *const mode_names[] = {
     [LED_MODE_RAINBOW] = "rainbow",
     [LED_MODE_TRAIL] = "trail",
     [LED_MODE_OCEAN] = "ocean",
+    [LED_MODE_LAVA] = "lava",
 };
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -54,8 +55,9 @@ static uint32_t milliseconds(void)
 
 void led_web_select_button(led_mode_t mode)
 {
+    const unsigned level = mode == LED_MODE_EARTH ? EARTH_MAX_LEVEL : REACTOR_MAX_LEVEL;
     taskENTER_CRITICAL(&state_lock);
-    state.brightness = (REACTOR_MAX_LEVEL * 100U + WEB_MAX_LEVEL / 2U) / WEB_MAX_LEVEL;
+    state.brightness = (level * 100U + WEB_MAX_LEVEL / 2U) / WEB_MAX_LEVEL;
     state.button_preset = true;
     state.power = true;
     state.mode = mode;
@@ -108,7 +110,7 @@ static bool read_state(const cJSON *json, led_web_state_t *out)
         return false;
     }
 
-    for (led_mode_t i = LED_MODE_RIPPLE; i <= LED_MODE_OCEAN; ++i) {
+    for (led_mode_t i = LED_MODE_RIPPLE; i <= LED_MODE_LAVA; ++i) {
         if (strcmp(mode->valuestring, mode_names[i]) == 0) {
             out->mode = i;
             out->power = cJSON_IsTrue(power);
